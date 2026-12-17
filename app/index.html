@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combinatorial Portfolios and Scenario Tree</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js"></script>
+<style>
+  :root { --ink:#1F2430; --muted:#5B6475; --grid:#E3E7EE; --teal:#00798C; --orange:#D9822B; --red:#B3412E; --bg:#F6F7F9; }
+  * { box-sizing:border-box; } body { margin:0; font-family: Calibri, "Segoe UI", Carlito, Arial, sans-serif; color:var(--ink); background:var(--bg); font-size:14px; }
+  header { padding:12px 22px; background:#fff; border-bottom:1px solid var(--grid); } header h1 { font-size:20px; margin:0; } .sub { color:var(--muted); font-size:13px; }
+  main { display:grid; grid-template-columns: 380px minmax(0,1fr) minmax(0,1fr); gap:14px; padding:14px 22px; max-width:1650px; margin:0 auto; }
+  .card { background:#fff; border:1px solid var(--grid); border-radius:10px; padding:12px 14px; margin-bottom:14px; } h3 { font-size:15px; margin:0 0 8px; }
+  input[type=range] { width:100%; } .num { font-size:22px; font-weight:700; font-variant-numeric: tabular-nums; word-break: break-all; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; max-height:260px; overflow:auto; } .chip { border:1px solid var(--grid); border-radius:12px; padding:2px 8px; font-size:12px; cursor:pointer; user-select:none; } .chip.on { background:var(--teal); color:#fff; border-color:var(--teal); }
+  select, button { font:inherit; padding:4px 8px; border:1px solid var(--grid); border-radius:6px; background:#fff; }
+  .kpis { display:grid; grid-template-columns: repeat(4,1fr); gap:8px; } .kpi { border:1px solid var(--grid); border-radius:8px; padding:5px 9px; } .kpi .l { font-size:11.5px; color:var(--muted); } .kpi .v { font-size:17px; font-weight:700; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } td, th { padding:3px 6px; border-bottom:1px solid #F0F2F5; text-align:left; } td.n, th.n { text-align:right; font-variant-numeric: tabular-nums; }
+  @media (max-width:1250px) { main { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header><h1>How many portfolios, and how do they behave across macro scenarios?</h1><div class="sub">82 stocks from a personal 85-stock universe (3 UAE listings have no Yahoo data); weekly USD returns, Dec 2023 – Dec 2026.</div></header>
+<main>
+  <div>
+    <div class="card"><h3>Counting</h3>
+      Choose k stocks out of <b id="N"></b>: <b id="kv"></b><input type="range" id="k" min="1" value="5">
+      <div class="sub" style="margin-top:6px">Equal-weight portfolios, order does not matter: C(n, k) = n! / (k! (n−k)!)</div><div class="num" id="c"></div>
+      <div class="sub">Ranked picks, order matters: P(n, k) = n! / (n−k)!</div><div class="num" id="p"></div>
+      <div class="sub">Portfolios with at least one Colombian stock (EC, CIB, AVAL): C(n,k) − C(n−3,k)</div><div class="num" id="co"></div>
+      <div class="sub">So a random k-stock portfolio includes Colombia with probability <b id="pco"></b></div></div>
+    <div class="card"><h3>Build a portfolio <select id="cand"></select></h3><div class="chips" id="chips"></div></div>
+  </div>
+  <div>
+    <div class="card"><div class="kpis" id="kpis"></div></div>
+    <div class="card"><h3>Weekly return in each of the 12 scenarios</h3><div id="leaves" style="height:360px"></div><div class="sub">Stage 1: US 10-year yield (fall / flat / rise, by tercile of the weekly change). Stage 2: oil. Stage 3: the dollar index. Each label shows the scenario's probability.</div></div>
+  </div>
+  <div>
+    <div class="card"><h3>Your portfolio among 3,000 random 5-stock portfolios</h3><div id="cloud" style="height:360px"></div></div>
+    <div class="card"><h3>Scenario tree</h3><div id="tree" style="height:300px"></div></div>
+  </div>
+</main>
+<script>/*PORT_JS*/</script>
+<script>
+const D = /*DATA*/null;
+const N = D.tick.length, CO = ["EC", "CIB", "AVAL"].filter(t => D.tick.includes(t)).length;
+const fmt = b => b.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
+const font = { family: "Calibri, Carlito, Arial", size: 12 };
+let sel = new Set(D.cand["Colombia + LatAm fintech"].map(t => D.tick.indexOf(t)));
+document.getElementById("N").textContent = N; document.getElementById("k").max = N;
+document.getElementById("cand").innerHTML = Object.keys(D.cand).map(k => `<option>${k}</option>`).join("") + "<option value=''>Custom</option>";
+function counting() {
+  const k = +document.getElementById("k").value;
+  document.getElementById("kv").textContent = k;
+  const c = PF.comb(N, k), without = PF.comb(N - CO, k);
+  document.getElementById("c").textContent = fmt(c); document.getElementById("p").textContent = fmt(PF.perm(N, k)); document.getElementById("co").textContent = fmt(c - without);
+  document.getElementById("pco").textContent = pct(1 - Number(without * 1000000n / c) / 1e6, 2);
+}
+function chips() {
+  document.getElementById("chips").innerHTML = D.tick.map((t, i) => `<span class="chip ${sel.has(i) ? "on" : ""}" data-i="${i}" title="${D.names[i] || ""}">${t}</span>`).join("");
+  document.querySelectorAll(".chip").forEach(c => c.onclick = () => { const i = +c.dataset.i; sel.has(i) ? sel.delete(i) : sel.add(i); if (!sel.size) sel.add(i); document.getElementById("cand").value = ""; chips(); port(); });
+}
+function port() {
+  const idx = [...sel].sort((a, b) => a - b), s = PF.ewStats(idx, D.mu, D.cov), t = PF.treeStats(idx, D.leaves);
+  document.getElementById("kpis").innerHTML = [["Stocks", idx.length], ["Expected return (yr)", pct(s.er)], ["Volatility (yr)", pct(s.vol)], ["Worst scenario (wk)", pct(t.worst, 2)]]
+    .map(([l, v], j) => `<div class="kpi"><div class="l">${l}</div><div class="v" id="kp${j}">${v}</div></div>`).join("");
+  const L = D.leaves;
+  Plotly.react("leaves", [{ type: "bar", x: t.leaf_r.map(r => r * 100), y: L.map(l => `${l.name} (p=${l.p.toFixed(3)})`), orientation: "h", marker: { color: t.leaf_r.map(r => r < 0 ? "#B3412E" : "#00798C") } }],
+    { margin: { l: 300, r: 20, t: 10, b: 40 }, font, xaxis: { title: { text: "Mean weekly return (%)" }, gridcolor: "#E3E7EE" }, yaxis: { autorange: "reversed" } }, { displayModeBar: false, responsive: true });
+  Plotly.react("cloud", [{ x: D.cloud.map(c => c[1] * 100), y: D.cloud.map(c => c[0] * 100), mode: "markers", marker: { size: 3, color: "#9AA3B2", opacity: 0.5 }, name: "Random 5-stock", hoverinfo: "skip" },
+    { x: [s.vol * 100], y: [s.er * 100], mode: "markers", marker: { size: 14, color: "#D9822B", line: { color: "#fff", width: 2 } }, name: "Your portfolio" }],
+    { margin: { l: 50, r: 10, t: 10, b: 40 }, font, xaxis: { title: { text: "Volatility (% per year)" }, gridcolor: "#E3E7EE" }, yaxis: { title: { text: "Expected return (% per year)" }, gridcolor: "#E3E7EE" }, legend: { x: 0.65, y: 0.05 } }, { displayModeBar: false, responsive: true });
+}
+function treeChart() {
+  const ids = ["root"], labels = ["All weeks"], parents = [""], values = [1];
+  const s1 = ["Rates fall", "Rates flat", "Rates rise"], s2 = ["Oil down", "Oil up"], s3 = ["Dollar weakens", "Dollar strengthens"];
+  s1.forEach((a, i) => { const pa = D.leaves.filter(l => l.path[0] === i).reduce((x, l) => x + l.p, 0); ids.push("a" + i); labels.push(a); parents.push("root"); values.push(pa);
+    s2.forEach((b, j) => { const pb = D.leaves.filter(l => l.path[0] === i && l.path[1] === j).reduce((x, l) => x + l.p, 0); ids.push(`b${i}${j}`); labels.push(b); parents.push("a" + i); values.push(pb);
+      s3.forEach((c, k) => { const l = D.leaves.find(l => l.path[0] === i && l.path[1] === j && l.path[2] === k); ids.push(`c${i}${j}${k}`); labels.push(c); parents.push(`b${i}${j}`); values.push(l.p); }); }); });
+  Plotly.react("tree", [{ type: "sunburst", ids, labels, parents, values, branchvalues: "total", texttemplate: "%{label}<br>%{value:.3f}", marker: { colors: ids.map(i => i === "root" ? "#fff" : i[0] === "a" ? "#00798C" : i[0] === "b" ? "#7FB8C2" : "#DCEBEE") } }],
+    { margin: { l: 0, r: 0, t: 0, b: 0 }, font }, { displayModeBar: false, responsive: true });
+}
+document.getElementById("k").oninput = counting;
+document.getElementById("cand").onchange = e => { if (!e.target.value) return; sel = new Set(D.cand[e.target.value].map(t => D.tick.indexOf(t))); chips(); port(); };
+document.getElementById("cand").value = "Colombia + LatAm fintech";
+window.__count = k => { document.getElementById("k").value = k; counting(); return document.getElementById("c").textContent; };
+window.__pick = name => { document.getElementById("cand").value = name; document.getElementById("cand").onchange({ target: { value: name } }); return [document.getElementById("kp1").textContent, document.getElementById("kp2").textContent, document.getElementById("kp3").textContent]; };
+counting(); chips(); port(); treeChart();
+</script>
+</body>
+</html>
